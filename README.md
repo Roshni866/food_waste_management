@@ -4,19 +4,6 @@
 
 ---
 
-## 👩‍💻 Authors
-
-| Name | Roll Number |
-|---|---|
-| Deepakshi Raj | 1024030917 |
-| Roshni Bagga | 1024030918 |
-
-**Course:** Database And Management System (UCS310)  
-**Batch:** BE Second Year — 2C61  
-**Institute:** Thapar Institute of Engineering and Technology, Patiala
-
----
-
 ## 📋 Table of Contents
 
 - [Overview](#overview)
@@ -35,3 +22,282 @@
 ## 📌 Overview
 
 FWMS manages the complete lifecycle of a food donation:
+
+```
+Donor → Food_Donation → Pickup (Volunteer) → Distribution → NGO → Community
+```
+
+When a **Pickup** is recorded → trigger auto-sets status = `Picked`  
+When a **Distribution** is recorded → trigger auto-sets status = `Distributed`  
+
+No manual UPDATE statements needed — everything is automated at the database level.
+
+---
+
+## 🏗️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React (Vite) + Tailwind CSS |
+| Backend | Node.js + Express.js |
+| Database | MySQL 8.0 |
+| DB Features | Triggers, Stored Procedures, Cursors |
+| HTTP Client | Axios |
+
+---
+
+## 🗄️ Database Design
+
+### 6 Tables
+
+| Table | Description |
+|---|---|
+| `Donor` | Stores donor name, contact, address |
+| `NGO` | Stores NGO name, location, contact |
+| `Volunteer` | Stores volunteer name and contact |
+| `Food_Donation` | Core table — tracks all donations with status |
+| `Pickup` | Records volunteer pickup assignments |
+| `Distribution` | Records NGO distribution with people served |
+
+### Relational Schema
+
+```
+Donor         (donor_id PK, name, contact_no UNIQUE, address, created_at)
+NGO           (ngo_id PK, ngo_name, location, contact_no UNIQUE, created_at)
+Volunteer     (volunteer_id PK, name, contact_no UNIQUE, created_at)
+Food_Donation (donation_id PK, donor_id FK, ngo_id FK, food_type, quantity,
+               expiry_time, donation_date, status)
+Pickup        (pickup_id PK, donation_id FK, volunteer_id FK, pickup_time, pickup_status)
+Distribution  (distribution_id PK, donation_id FK, ngo_id FK, people_served, distribution_date)
+```
+
+---
+
+## ⚡ Triggers
+
+5 triggers implemented — all run automatically at the database level:
+
+| Trigger | Event | Table | Purpose |
+|---|---|---|---|
+| `trg_check_expiry` | BEFORE INSERT | Food_Donation | Blocks expired food donations |
+| `trg_validate_quantity` | BEFORE INSERT | Food_Donation | Blocks zero or negative quantity |
+| `trg_after_pickup` | AFTER INSERT | Pickup | Auto sets status = `Picked` |
+| `trg_after_distribution` | AFTER INSERT | Distribution | Auto sets status = `Distributed` |
+| `trg_prevent_status_downgrade` | BEFORE UPDATE | Food_Donation | Prevents reverting Distributed status |
+
+### Trigger Demo
+
+```sql
+-- Test 1: Expired food blocked
+INSERT INTO Food_Donation (donor_id, ngo_id, food_type, quantity, expiry_time)
+VALUES (1, 1, 'Old Food', 10, '2024-01-01 10:00:00');
+-- Error Code: 1644. Cannot donate expired food
+
+-- Test 2: Status auto-update
+SELECT status FROM Food_Donation WHERE donation_id = 5;  -- Pending
+INSERT INTO Pickup (donation_id, volunteer_id) VALUES (5, 2);
+SELECT status FROM Food_Donation WHERE donation_id = 5;  -- Picked (trigger fired automatically)
+```
+
+---
+
+## 📦 Stored Procedures
+
+4 stored procedures — 3 use MySQL CURSOR constructs:
+
+| Procedure | Uses Cursor | Description |
+|---|---|---|
+| `get_pending_donations()` | ✅ Yes | Loops through all pending donations |
+| `total_food_quantity()` | ❌ No | Returns total, count, avg of all donations |
+| `get_ngo_distribution_report()` | ✅ Yes | Per-NGO food received and people served |
+| `get_volunteer_report()` | ✅ Yes | Per-volunteer pickup count and food handled |
+
+```sql
+CALL get_pending_donations();
+CALL total_food_quantity();
+CALL get_ngo_distribution_report();
+CALL get_volunteer_report();
+```
+
+---
+
+## 📊 Analysis Queries
+
+25 SQL queries covering all major concepts:
+
+| # | Query | Concepts Used |
+|---|---|---|
+| 1 | All donations with donor and NGO | JOIN, LEFT JOIN |
+| 2 | All Pending donations | WHERE, JOIN |
+| 3 | Picked donations with volunteer info | JOIN (3 tables) |
+| 4 | Distributed donations with NGO info | JOIN (4 tables) |
+| 5 | Donations with no NGO assigned | WHERE IS NULL |
+| 6 | Total quantity donated per donor | GROUP BY, SUM |
+| 7 | NGO-wise people served and food received | GROUP BY, SUM |
+| 8 | Volunteer pickup count | LEFT JOIN, COUNT |
+| 9 | Food type breakdown | GROUP BY, AVG |
+| 10 | Status-wise donation count | GROUP BY, COUNT |
+| 11 | Donors who donated above average | HAVING, Subquery |
+| 12 | Volunteers with no pickups | NOT IN, Subquery |
+| 13 | NGOs with no distributions | NOT IN, Subquery |
+| 14 | Full donation journey (all 5 tables) | LEFT JOIN (5 tables) |
+| 15 | Top donor by total quantity | ORDER BY, LIMIT |
+| 16 | Donations made today | CURDATE() |
+| 17 | Donations expiring in next 24 hours | DATE_ADD, BETWEEN |
+| 18 | Monthly donation summary | YEAR(), MONTH() |
+| 19 | Distribution efficiency percentage | Nested Subqueries, ROUND |
+| 20 | Min, max, avg quantity stats | AVG, MIN, MAX |
+| 21 | NGOs serving more than 10 people | WHERE filter, JOIN |
+| 22 | Full system summary report | UNION ALL |
+| 23 | Donor leaderboard with avg per donation | GROUP BY, AVG, COUNT |
+| 24 | Donation with maximum quantity | Subquery + MAX |
+| 25 | Volunteer food handled leaderboard | LEFT JOIN, COALESCE, SUM |
+
+---
+
+## 📁 Project Structure
+
+```
+Food-Waste-Management-System/
+│
+├── database/
+│   ├── create_tables.sql        ← DDL: creates all 6 tables with constraints
+│   ├── triggers.sql             ← 5 triggers for automation and validation
+│   ├── procedures.sql           ← 4 stored procedures (3 with cursors)
+│   ├── insert_into_table.sql    ← Sample data (12 donations across 3 months)
+│   └── analysis_queries.sql     ← 25 analysis queries
+│
+├── backend/
+│   ├── server.js                ← Express.js REST API (10 endpoints)
+│   ├── db.js                    ← MySQL connection config
+│   └── package.json
+│
+├── frontend/
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── Home.jsx         ← Landing page with live stats
+│   │   │   ├── Dashboard.jsx    ← All donations with filter and actions
+│   │   │   ├── AddDonation.jsx  ← Form to add new donation
+│   │   │   ├── Pickup.jsx       ← Assign volunteer to donation
+│   │   │   ├── Distribution.jsx ← Assign NGO and record distribution
+│   │   │   └── Reports.jsx      ← Analytics and insights
+│   │   ├── Components/
+│   │   │   └── Navbar.jsx
+│   │   └── App.jsx
+│   └── package.json
+│
+└── README.md
+```
+
+---
+
+## ▶️ How to Run
+
+### Step 1 — Database Setup (MySQL Workbench)
+
+```sql
+CREATE DATABASE IF NOT EXISTS FoodWasteManagement;
+USE FoodWasteManagement;
+```
+
+Run SQL files in this exact order:
+
+```
+1. create_tables.sql
+2. triggers.sql
+3. procedures.sql
+4. insert_into_table.sql
+5. analysis_queries.sql
+```
+
+### Step 2 — Backend Setup
+
+```bash
+cd backend
+npm install
+```
+
+Open `db.js` and fill in your MySQL password:
+
+```javascript
+const db = mysql.createConnection({
+  host: 'localhost',
+  user: 'root',
+  password: 'your_mysql_password_here',
+  database: 'FoodWasteManagement'
+});
+```
+
+Start the backend server:
+
+```bash
+node server.js
+```
+
+You should see:
+```
+Server running on port 5000
+Connected to MySQL
+```
+
+### Step 3 — Frontend Setup
+
+Open a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open browser at: **http://localhost:5173**
+
+---
+
+## 🔌 API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Server health check |
+| GET | `/donations` | All donations with donor and NGO names |
+| GET | `/donors` | All donors |
+| GET | `/ngos` | All NGOs |
+| GET | `/volunteers` | All volunteers |
+| GET | `/pending` | Call get_pending_donations() procedure |
+| GET | `/total-food` | Call total_food_quantity() procedure |
+| POST | `/add-donation` | Add a new food donation |
+| POST | `/pickup` | Assign volunteer — triggers status = Picked |
+| POST | `/distribution` | Record distribution — triggers status = Distributed |
+
+---
+
+## 🎯 Demo Flow (For Presentation)
+
+| Step | Action | What to Show |
+|---|---|---|
+| 1 | Workbench | `SHOW TABLES` — 6 tables |
+| 2 | Workbench | `SHOW TRIGGERS` — 5 triggers |
+| 3 | Workbench | Insert expired food → error from trigger |
+| 4 | Workbench | Check status before/after Pickup insert |
+| 5 | Workbench | `CALL total_food_quantity()` |
+| 6 | Workbench | `CALL get_ngo_distribution_report()` |
+| 7 | Workbench | Run Q19 (efficiency) and Q22 (UNION summary) |
+| 8 | Browser | Live dashboard at http://localhost:5173 |
+| 9 | Browser | Add donation → appears in table |
+| 10 | Browser | Assign pickup → status turns Picked live |
+
+---
+
+## 🔮 Future Improvements
+
+- User authentication with role-based access (Admin / Donor / Volunteer / NGO)
+- Real-time expiry notifications via email or SMS
+- Map-based volunteer tracking
+- Cloud deployment (AWS / Railway)
+- Mobile application for donors and volunteers
+
+---
+
+## ⭐ Conclusion
+
+FWMS demonstrates how a full-stack application combined with **MySQL Triggers, Stored Procedures with Cursors, and 25 analytical queries** can automate and efficiently manage surplus food distribution — reducing food wastage while helping communities in need.
